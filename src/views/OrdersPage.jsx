@@ -7,6 +7,7 @@ import { useApi } from '../hooks/useApi';
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8081';
 const ORDERS_API_URL = `${API_BASE}/api/orders`;
 const PRODUCTS_API_URL = `${API_BASE}/api/products`;
+const ITEMS_PER_PAGE = 10;
 
 export const OrdersPage = () => {
     const { instance, accounts, inProgress } = useMsal();
@@ -27,7 +28,6 @@ export const OrdersPage = () => {
         ['customer', 'cliente'].includes(String(role).toLowerCase())
     ) || (!isAdmin && !isOperator);
 
-    // Permisos de UI por rol
     const canCreateOrder = isCustomer || isOperator || isAdmin;
     const canChangeStatus = isOperator || isAdmin;
 
@@ -41,6 +41,7 @@ export const OrdersPage = () => {
     const [selectedProductId, setSelectedProductId] = useState('');
     const [quantity, setQuantity] = useState(1);
     const [statusFilter, setStatusFilter] = useState('todos');
+    const [currentPage, setCurrentPage] = useState(1);
 
     useEffect(() => {
         if (accounts.length > 0) {
@@ -145,6 +146,7 @@ export const OrdersPage = () => {
             if (res.ok) {
                 setSuccessMsg(`Orden ${newOrderId} creada exitosamente con total $${totalAmount.toLocaleString('es-CL')}.`);
                 setCartItems([]);
+                setCurrentPage(1);
                 fetchOrders();
                 fetchProducts();
             } else {
@@ -188,7 +190,16 @@ export const OrdersPage = () => {
 
     const currentUser = account?.name || account?.username || '';
 
-    const filteredOrders = orders.filter((o) => {
+    const hasTimestamps = orders.some(o => o.createdAt || o.fechaCreacion || o.fecha);
+    const sortedOrders = hasTimestamps
+        ? [...orders].sort((a, b) => {
+            const dateA = new Date(a.createdAt || a.fechaCreacion || a.fecha || 0);
+            const dateB = new Date(b.createdAt || b.fechaCreacion || b.fecha || 0);
+            return dateB - dateA;
+        })
+        : [...orders].reverse();
+
+    const filteredOrders = sortedOrders.filter((o) => {
         const matchesCustomer = isCustomer 
             ? o.customer?.toLowerCase() === currentUser.toLowerCase() 
             : true;
@@ -199,6 +210,25 @@ export const OrdersPage = () => {
 
         return matchesCustomer && matchesStatus;
     });
+
+    const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
+    const safeCurrentPage = currentPage > totalPages && totalPages > 0 ? totalPages : currentPage;
+    const indexOfLastItem = safeCurrentPage * ITEMS_PER_PAGE;
+    const indexOfFirstItem = indexOfLastItem - ITEMS_PER_PAGE;
+    const paginatedOrders = filteredOrders.slice(indexOfFirstItem, indexOfLastItem);
+
+    const getPageNumbers = () => {
+        if (totalPages <= 5) {
+            return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+        if (safeCurrentPage <= 3) {
+            return [1, 2, 3, 4, '...', totalPages];
+        }
+        if (safeCurrentPage >= totalPages - 2) {
+            return [1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+        }
+        return [1, '...', safeCurrentPage - 1, safeCurrentPage, safeCurrentPage + 1, '...', totalPages];
+    };
 
     return (
         <main>
@@ -214,7 +244,7 @@ export const OrdersPage = () => {
                 <div className='h1__fondo'>
                     <h1>Gestión de Pedidos</h1>
                 </div>
-                {/* Formulario de Creación de Pedido */}
+
                 {canCreateOrder && (
                     <div className="forms__box">
                         <form onSubmit={handleCreateOrder}>
@@ -298,16 +328,20 @@ export const OrdersPage = () => {
                         </form>
                     </div>
                 )}
+
                 {errorMsg && <div className="alert alert-danger my-3">{errorMsg}</div>}
                 {successMsg && <div className="alert alert-success my-3">{successMsg}</div>}
-                {/* Tabla de Resultados con Efecto Glass y Responsiva */}
+
                 <div className="table-glass-container mt-4">
                     <div className="filter__group mb-3" style={{ maxWidth: '300px' }}>
                         <label htmlFor="statusFilter">Filtrar por Estado:</label>
                         <select 
                             id="statusFilter" 
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}>
+                            onChange={(e) => {
+                                setStatusFilter(e.target.value);
+                                setCurrentPage(1);
+                            }}>
                             <option value="todos">Todos los Estados</option>
                             <option value="CREADO">CREADO</option>
                             <option value="ACEPTADO">ACEPTADO</option>
@@ -317,6 +351,7 @@ export const OrdersPage = () => {
                             <option value="CANCELADO">CANCELADO</option>
                         </select>
                     </div>
+
                     <table className="custom-glass-table">
                         <thead>
                             <tr>
@@ -329,14 +364,14 @@ export const OrdersPage = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {filteredOrders.length === 0 ? (
+                            {paginatedOrders.length === 0 ? (
                                 <tr>
                                     <td colSpan={canChangeStatus ? 6 : 5} className="text-center py-4 text-muted">
                                         {loading ? 'Cargando datos...' : 'No hay órdenes registradas.'}
                                     </td>
                                 </tr>
                             ) : (
-                                filteredOrders.map((o) => (
+                                paginatedOrders.map((o) => (
                                     <tr key={o.id}>
                                         <td data-label="ID Orden">{o.id}</td>
                                         <td data-label="Cliente">{o.customer}</td>
@@ -345,7 +380,7 @@ export const OrdersPage = () => {
                                                 <ul className="mb-0 ps-3 small list-unstyled">
                                                     {o.items.map((it, i) => (
                                                         <li key={i} className="text-info">
-                                                            • {it.productName} (x{it.quantity})
+                                                            - {it.productName} (x{it.quantity})
                                                         </li>
                                                     ))}
                                                 </ul>
@@ -389,6 +424,52 @@ export const OrdersPage = () => {
                             )}
                         </tbody>
                     </table>
+
+                    {totalPages > 1 && (
+                        <div className="pagination-container">
+                            <span className="pagination-info">
+                                Mostrando {indexOfFirstItem + 1} - {Math.min(indexOfLastItem, filteredOrders.length)} de {filteredOrders.length} órdenes
+                            </span>
+                            <div className="pagination-controls">
+                                <button
+                                    type="button"
+                                    className="pagination-btn"
+                                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                                    disabled={safeCurrentPage === 1}
+                                    aria-label="Anterior"
+                                >
+                                    &lt;
+                                </button>
+
+                                {getPageNumbers().map((page, idx) =>
+                                    page === '...' ? (
+                                        <span key={`ellipsis-${idx}`} className="pagination-ellipsis">
+                                            ...
+                                        </span>
+                                    ) : (
+                                        <button
+                                            key={page}
+                                            type="button"
+                                            className={`pagination-btn ${safeCurrentPage === page ? 'active' : ''}`}
+                                            onClick={() => setCurrentPage(page)}
+                                        >
+                                            {page}
+                                        </button>
+                                    )
+                                )}
+
+                                <button
+                                    type="button"
+                                    className="pagination-btn"
+                                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                                    disabled={safeCurrentPage === totalPages}
+                                    aria-label="Siguiente"
+                                >
+                                    &gt;
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </AuthenticatedTemplate>
         </main>
