@@ -3,6 +3,8 @@ import { AuthenticatedTemplate, UnauthenticatedTemplate, useMsal } from '@azure/
 import { loginRequest } from '../config/authConfig';
 import { useApi } from '../hooks/useApi';
 
+const ITEMS_PER_PAGE = 10;
+
 export function AuditView() {
   const { instance, accounts } = useMsal();
   const account = accounts[0];
@@ -21,6 +23,7 @@ export function AuditView() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [filters, setFilters] = useState({
     usuario: '',
@@ -106,7 +109,28 @@ export function AuditView() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    setCurrentPage(1);
     fetchAuditLogs(filters);
+  };
+
+  // Solo presentación visual de paginación (10 por página)
+  const totalPages = Math.ceil(logs.length / ITEMS_PER_PAGE);
+  const safeCurrentPage = currentPage > totalPages && totalPages > 0 ? totalPages : currentPage;
+  const indexOfLastItem = safeCurrentPage * ITEMS_PER_PAGE;
+  const indexOfFirstItem = indexOfLastItem - ITEMS_PER_PAGE;
+  const paginatedLogs = logs.slice(indexOfFirstItem, indexOfLastItem);
+
+  const getPageNumbers = () => {
+    if (totalPages <= 5) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    if (safeCurrentPage <= 3) {
+      return [1, 2, 3, 4, '...', totalPages];
+    }
+    if (safeCurrentPage >= totalPages - 2) {
+      return [1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+    }
+    return [1, '...', safeCurrentPage - 1, safeCurrentPage, safeCurrentPage + 1, '...', totalPages];
   };
 
   return (
@@ -181,57 +205,105 @@ export function AuditView() {
             <section className="audit-container">
               {loading ? (
                 <p className="audit-empty">Cargando eventos de auditoría...</p>
-              ) : logs.length === 0 ? (
+              ) : paginatedLogs.length === 0 ? (
                 <div className="forms__box audit-empty">
                   No se encontraron registros de auditoría para los filtros aplicados.
                 </div>
               ) : (
-                <div className="audit-list">
-                  {logs.map((log) => {
-                    let parsedDetails = {};
-                    try {
-                      parsedDetails = JSON.parse(log.details || '{}');
-                    } catch (e) {
-                      parsedDetails = {};
-                    }
-                    return (
-                      <div key={log.id} className="audit-card">
-                        <div className="audit-card__header">
-                          <div className="audit-card__title-group">
-                            <i className="fa-solid fa-bolt audit-card__icon"></i>
-                            <span className="audit-card__title">
-                              {log.orderId ? `Pedido #${log.orderId}` : 'Evento de Sistema'}
-                            </span>
-                            {parsedDetails.status && (
-                              <span className="audit-card__badge">
-                                {parsedDetails.status}
+                <>
+                  <div className="audit-list">
+                    {paginatedLogs.map((log) => {
+                      let parsedDetails = {};
+                      try {
+                        parsedDetails = JSON.parse(log.details || '{}');
+                      } catch (e) {
+                        parsedDetails = {};
+                      }
+                      return (
+                        <div key={log.id} className="audit-card">
+                          <div className="audit-card__header">
+                            <div className="audit-card__title-group">
+                              <i className="fa-solid fa-bolt audit-card__icon"></i>
+                              <span className="audit-card__title">
+                                {log.orderId ? `Pedido #${log.orderId}` : 'Evento de Sistema'}
                               </span>
+                              {parsedDetails.status && (
+                                <span className="audit-card__badge">
+                                  {parsedDetails.status}
+                                </span>
+                              )}
+                            </div>
+                            <span className="audit-card__date">
+                              <i className="fa-regular fa-clock"></i>{' '}
+                              {new Date(log.timestamp).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="audit-card__body">
+                            <p className="audit-card__text">
+                              <strong>Realizado por:</strong> {log.actor || 'Sistema'}
+                            </p>
+                            {parsedDetails.description && (
+                              <p className="audit-card__text--secondary">
+                                <strong>Descripción:</strong> {parsedDetails.description}
+                              </p>
+                            )}
+                            {parsedDetails.totalAmount && (
+                              <p className="audit-card__text">
+                                <strong>Monto Total:</strong> ${parsedDetails.totalAmount.toLocaleString('es-CL')}
+                              </p>
                             )}
                           </div>
-                          <span className="audit-card__date">
-                            <i className="fa-regular fa-clock"></i>{' '}
-                            {new Date(log.timestamp).toLocaleString()}
-                          </span>
                         </div>
-                        <div className="audit-card__body">
-                          <p className="audit-card__text">
-                            <strong>Realizado por:</strong> {log.actor || 'Sistema'}
-                          </p>
-                          {parsedDetails.description && (
-                            <p className="audit-card__text--secondary">
-                              <strong>Descripción:</strong> {parsedDetails.description}
-                            </p>
-                          )}
-                          {parsedDetails.totalAmount && (
-                            <p className="audit-card__text">
-                              <strong>Monto Total:</strong> ${parsedDetails.totalAmount.toLocaleString('es-CL')}
-                            </p>
-                          )}
-                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="pagination-container">
+                      <span className="pagination-info">
+                        Mostrando {indexOfFirstItem + 1} - {Math.min(indexOfLastItem, logs.length)} de {logs.length} registros
+                      </span>
+                      <div className="pagination-controls">
+                        <button
+                          type="button"
+                          className="pagination-btn"
+                          onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                          disabled={safeCurrentPage === 1}
+                          aria-label="Anterior"
+                        >
+                          &lt;
+                        </button>
+
+                        {getPageNumbers().map((page, idx) =>
+                          page === '...' ? (
+                            <span key={`ellipsis-${idx}`} className="pagination-ellipsis">
+                              ...
+                            </span>
+                          ) : (
+                            <button
+                              key={page}
+                              type="button"
+                              className={`pagination-btn ${safeCurrentPage === page ? 'active' : ''}`}
+                              onClick={() => setCurrentPage(page)}
+                            >
+                              {page}
+                            </button>
+                          )
+                        )}
+
+                        <button
+                          type="button"
+                          className="pagination-btn"
+                          onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                          disabled={safeCurrentPage === totalPages}
+                          aria-label="Siguiente"
+                        >
+                          &gt;
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </>
