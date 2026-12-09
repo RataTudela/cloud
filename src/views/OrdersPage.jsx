@@ -7,6 +7,7 @@ import { useApi } from '../hooks/useApi';
 // Rutas relativas del API Gateway
 const ORDERS_ENDPOINT = '/api/orders';
 const PRODUCTS_ENDPOINT = '/api/catalog/productos';
+const ITEMS_PER_PAGE = 10;
 
 export const OrdersPage = () => {
     const { instance, accounts, inProgress } = useMsal();
@@ -42,6 +43,7 @@ export const OrdersPage = () => {
     const [selectedProductId, setSelectedProductId] = useState('');
     const [quantity, setQuantity] = useState(1);
     const [statusFilter, setStatusFilter] = useState('todos');
+    const [currentPage, setCurrentPage] = useState(1);
 
     useEffect(() => {
         if (accounts.length > 0) {
@@ -200,6 +202,25 @@ export const OrdersPage = () => {
         return matchesCustomer && matchesStatus;
     });
 
+    const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
+    const safeCurrentPage = currentPage > totalPages && totalPages > 0 ? totalPages : currentPage;
+    const indexOfLastItem = safeCurrentPage * ITEMS_PER_PAGE;
+    const indexOfFirstItem = indexOfLastItem - ITEMS_PER_PAGE;
+    const paginatedOrders = filteredOrders.slice(indexOfFirstItem, indexOfLastItem);
+
+    const getPageNumbers = () => {
+        if (totalPages <= 5) {
+            return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+        if (safeCurrentPage <= 3) {
+            return [1, 2, 3, 4, '...', totalPages];
+        }
+        if (safeCurrentPage >= totalPages - 2) {
+            return [1, '...', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+        }
+        return [1, '...', safeCurrentPage - 1, safeCurrentPage, safeCurrentPage + 1, '...', totalPages];
+    };
+
     return (
         <main>
             <UnauthenticatedTemplate>
@@ -307,7 +328,10 @@ export const OrdersPage = () => {
                         <select 
                             id="statusFilter" 
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}>
+                            onChange={(e) => {
+                                setStatusFilter(e.target.value);
+                                setCurrentPage(1);
+                            }}>
                             <option value="todos">Todos los Estados</option>
                             <option value="CREADO">CREADO</option>
                             <option value="ACEPTADO">ACEPTADO</option>
@@ -329,14 +353,14 @@ export const OrdersPage = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {filteredOrders.length === 0 ? (
+                            {paginatedOrders.length === 0 ? (
                                 <tr>
                                     <td colSpan={canChangeStatus ? 6 : 5} className="text-center py-4 text-muted">
                                         {loading ? 'Cargando datos...' : 'No hay órdenes registradas.'}
                                     </td>
                                 </tr>
                             ) : (
-                                filteredOrders.map((o) => (
+                                paginatedOrders.map((o) => (
                                     <tr key={o.id}>
                                         <td data-label="ID Orden">{o.id}</td>
                                         <td data-label="Cliente">{o.customer}</td>
@@ -389,6 +413,52 @@ export const OrdersPage = () => {
                             )}
                         </tbody>
                     </table>
+
+                    {totalPages > 1 && (
+                        <div className="pagination-container">
+                            <span className="pagination-info">
+                                Mostrando {indexOfFirstItem + 1} - {Math.min(indexOfLastItem, filteredOrders.length)} de {filteredOrders.length} órdenes
+                            </span>
+                            <div className="pagination-controls">
+                                <button
+                                    type="button"
+                                    className="pagination-btn"
+                                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                                    disabled={safeCurrentPage === 1}
+                                    aria-label="Anterior"
+                                >
+                                    &lt;
+                                </button>
+
+                                {getPageNumbers().map((page, idx) =>
+                                    page === '...' ? (
+                                        <span key={`ellipsis-${idx}`} className="pagination-ellipsis">
+                                            ...
+                                        </span>
+                                    ) : (
+                                        <button
+                                            key={page}
+                                            type="button"
+                                            className={`pagination-btn ${safeCurrentPage === page ? 'active' : ''}`}
+                                            onClick={() => setCurrentPage(page)}
+                                        >
+                                            {page}
+                                        </button>
+                                    )
+                                )}
+
+                                <button
+                                    type="button"
+                                    className="pagination-btn"
+                                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                                    disabled={safeCurrentPage === totalPages}
+                                    aria-label="Siguiente"
+                                >
+                                    &gt;
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </AuthenticatedTemplate>
         </main>
