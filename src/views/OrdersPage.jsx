@@ -129,7 +129,14 @@ export const OrdersPage = () => {
         try {
             const activeAccount = accounts[0] || instance.getActiveAccount();
             const currentUser = activeAccount?.name || activeAccount?.username || 'Usuario Autenticado';
-            const newOrderId = `ORD-${Math.floor(Math.random() * 900) + 100}`;
+            
+            const maxNum = orders.reduce((max, o) => {
+                const match = String(o.id).match(/\d+/);
+                const num = match ? parseInt(match[0], 10) : 100;
+                return num > max ? num : max;
+            }, 100);
+            const newOrderId = `ORD-${maxNum + 1}`;
+            
             const totalAmount = cartItems.reduce((acc, item) => acc + (item.unitPrice * item.quantity), 0);
 
             const res = await fetchWithToken(ORDERS_ENDPOINT, {
@@ -148,6 +155,7 @@ export const OrdersPage = () => {
             if (res.ok) {
                 setSuccessMsg(`Orden ${newOrderId} creada exitosamente con total $${totalAmount.toLocaleString('es-CL')}.`);
                 setCartItems([]);
+                setCurrentPage(1);
                 fetchOrders();
             } else {
                 setErrorMsg(`Error al crear la orden (HTTP ${res.status}).`);
@@ -190,17 +198,26 @@ export const OrdersPage = () => {
 
     const currentUser = account?.name || account?.username || '';
 
-    const filteredOrders = orders.filter((o) => {
-        const matchesCustomer = isCustomer 
-            ? o.customer?.toLowerCase() === currentUser.toLowerCase() 
-            : true;
+    const filteredOrders = orders
+        .filter((o) => {
+            const matchesCustomer = isCustomer 
+                ? o.customer?.toLowerCase() === currentUser.toLowerCase() 
+                : true;
 
-        const matchesStatus = statusFilter === 'todos' 
-            ? true 
-            : o.status === statusFilter;
+            const matchesStatus = statusFilter === 'todos' 
+                ? true 
+                : o.status === statusFilter;
 
-        return matchesCustomer && matchesStatus;
-    });
+            return matchesCustomer && matchesStatus;
+        })
+        .sort((a, b) => {
+            const dateA = a.createdAt || a.fechaCreacion || a.created_at;
+            const dateB = b.createdAt || b.fechaCreacion || b.created_at;
+            if (dateA && dateB) {
+                return new Date(dateB) - new Date(dateA);
+            }
+            return String(b.id).localeCompare(String(a.id), undefined, { numeric: true });
+        });
 
     const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
     const safeCurrentPage = currentPage > totalPages && totalPages > 0 ? totalPages : currentPage;
@@ -369,7 +386,7 @@ export const OrdersPage = () => {
                                                 <ul className="mb-0 ps-3 small list-unstyled">
                                                     {o.items.map((it, i) => (
                                                         <li key={i} className="text-info">
-                                                            • {it.productName} (x{it.quantity})
+                                                            - {it.productName} (x{it.quantity})
                                                         </li>
                                                     ))}
                                                 </ul>

@@ -85,6 +85,14 @@ export function AuditView() {
           );
         });
       }
+
+      // Ordenar por el último evento creado primero (más reciente arriba)
+      data.sort((a, b) => {
+        const diff = new Date(b.timestamp) - new Date(a.timestamp);
+        if (diff !== 0) return diff;
+        return String(b.id).localeCompare(String(a.id), undefined, { numeric: true });
+      });
+
       setLogs(data);
     } catch (err) {
       console.error('Error al obtener registros de auditoría:', err);
